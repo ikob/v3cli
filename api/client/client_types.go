@@ -18,13 +18,14 @@ type SimplifiedClientInfo struct {
 }
 
 type SimplifiedSpeedtestResult struct {
-	SpeedtestType string  `json:"speedtest_type"`
-	UnixTime      int64   `json:"timestamp"`
-	Server        string  `json:"server"`
-	Upload        float64 `json:"upload"`
-	Download      float64 `json:"download"`
-	Ping          float64 `json:"ping"`
-	Jitter        float64 `json:"jitter"`
+	SpeedtestType string   `json:"speedtest_type"`
+	UnixTime      int64    `json:"timestamp"`
+	Server        string   `json:"server"`
+	Upload        float64  `json:"upload"`
+	Download      float64  `json:"download"`
+	Ping          float64  `json:"ping"`
+	Jitter        float64  `json:"jitter"`
+	Windows       *Windows `json:"windows,omitempty"`
 }
 
 type SimplifiedResult struct {
@@ -43,7 +44,28 @@ type ClientInfoPair struct {
 
 type SpeedtestResult struct {
 	report.JSONReport
-	ID *string
+	ID      *string
+	Windows *Windows
+}
+
+// Window: elapsed times (µs since StartUnixUs) at which the bytes of all
+// streams together passed each multiple of Windows.Bytes (ant fork).
+type Window struct {
+	StartUnixUs int64   `json:"start_us"`
+	DurationUs  int64   `json:"duration_us"`
+	TotalBytes  int64   `json:"total_bytes"`
+	TimesUs     []int64 `json:"t_us"`
+}
+
+// Windows of one test, with the test settings they depend on.
+type Windows struct {
+	Bytes     int64   `json:"window_bytes"`
+	Streams   int     `json:"streams"`
+	DurationS int     `json:"duration_s"`
+	ChunkMiB  int     `json:"download_chunk_mib"`
+	UploadKiB int     `json:"upload_size_kib"`
+	Download  *Window `json:"download,omitempty"`
+	Upload    *Window `json:"upload,omitempty"`
 }
 
 type SpeedtestResultPair struct {
@@ -90,6 +112,7 @@ type Config struct {
 	Secure         bool          `json:"secure,omitempty"`
 	CACert         string        `json:"ca-cert,omitempty"`
 	NoPreAllocate  bool          `json:"no-pre-allocate,omitempty"`
+	WindowBytes    int64         `json:"window-bytes,omitempty"`
 }
 
 type Client struct {
