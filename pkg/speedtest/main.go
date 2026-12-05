@@ -130,6 +130,7 @@ func doSpeedTest(c clientTypes.Client, ctx *context.Context, logger *slog.Logger
 					ChunkMiB:     c.Config.Chunks,
 					UploadKiB:    c.Config.UploadSize,
 					NotSentLowat: appliedNotSentLowat(),
+					PostColumns:  []string{"conn", "start_us", "end_us", "bytes", "status"},
 					Download:     downloadWindow,
 					Upload:       uploadWindow,
 				}

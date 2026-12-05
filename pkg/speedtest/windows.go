@@ -3,10 +3,12 @@ package speedtest
 // Byte-count windows of the download and upload tests (ant fork).
 //
 // LibreSpeed reports one average per direction. To see how the rate moved
-// during a test, every HTTP body read (download) or written (upload) through
-// http.DefaultClient is counted while a direction is being recorded, summed
-// over all streams, and the elapsed time is noted each time the total passes
-// a multiple of the window size. The raw times are reported; rates, warm-up
+// during a test, the bytes through http.DefaultClient are counted while a
+// direction is being recorded, summed over all streams (the download as the
+// response bodies are read, the upload as the request bodies are handed to
+// the socket), and the elapsed time is noted each time the total passes a
+// multiple of the window size. Each upload POST is recorded too (connection,
+// start, response, bytes), the exact per-stream measure of the upload. The raw times are reported; rates, warm-up
 // cuts and statistics are left to the analysis.
 
 import (
@@ -14,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -38,6 +41,9 @@ type windowRecorder struct {
 	total   atomic.Int64
 	next    atomic.Int64
 	times   []int64
+	// upload POSTs: conn, start_us, end_us, bytes, status (see Window.Posts)
+	posts [][5]int64
+	conns map[string]int64
 }
 
 var recorder = &windowRecorder{}
@@ -55,6 +61,8 @@ func (r *windowRecorder) begin(dir int32) {
 	r.total.Store(0)
 	r.next.Store(r.window)
 	r.times = r.times[:0]
+	r.posts = nil
+	r.conns = map[string]int64{}
 	r.dir.Store(dir)
 	r.mu.Unlock()
 }
@@ -71,12 +79,33 @@ func (r *windowRecorder) end() *clientTypes.Window {
 	// streams append concurrently; a boundary crossed by two reads at once
 	// can be noted out of order
 	sort.Slice(t, func(i, j int) bool { return t[i] < t[j] })
+	p := append([][5]int64(nil), r.posts...)
+	sort.Slice(p, func(i, j int) bool { return p[i][1] < p[j][1] })
 	return &clientTypes.Window{
 		StartUnixUs: r.start.UnixMicro(),
 		DurationUs:  time.Since(r.start).Microseconds(),
 		TotalBytes:  r.total.Load(),
 		TimesUs:     t,
+		Posts:       p,
 	}
+}
+
+// addPost notes one upload POST of this session: its connection (numbered
+// in order of first use), when it started, when its response arrived (or it
+// failed), its body bytes and the HTTP status (0: no response).
+func (r *windowRecorder) addPost(session int64, conn string, start, end time.Time, bytes int64, status int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.session.Load() != session {
+		return
+	}
+	id, ok := r.conns[conn]
+	if !ok {
+		id = int64(len(r.conns))
+		r.conns[conn] = id
+	}
+	r.posts = append(r.posts, [5]int64{id, start.Sub(r.start).Microseconds(),
+		end.Sub(r.start).Microseconds(), bytes, int64(status)})
 }
 
 func (r *windowRecorder) add(session int64, n int) {
@@ -110,15 +139,49 @@ func (b *countingBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// recordingTransport counts the response bodies while the download is
-// recorded and the request bodies while the upload is.
+// uploadBody counts one upload request body as it is handed to the socket:
+// into the windows (all streams) and for the POST record.
+type uploadBody struct {
+	io.ReadCloser
+	session int64
+	n       atomic.Int64
+}
+
+func (b *uploadBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	recorder.add(b.session, n)
+	b.n.Add(int64(n))
+	return n, err
+}
+
+// recordingTransport counts the download as the response bodies are read
+// (bytes received). The upload windows count the request bodies as they are
+// handed to the socket, which runs ahead of the network by the send buffer
+// and the data in flight (on Linux about 20 ms per stream at 1 Gbit/s). The
+// exact upload record is per POST: LibreSpeed sends 1 MiB POSTs back to back
+// on each stream, and the server answers after it has read the whole body,
+// so a POST from its start to its response is that stream's rate over that
+// time. POSTs cut off at the end of the test return after the recording
+// ended and are not recorded; status 0 = a POST that failed during it.
 type recordingTransport struct{ base http.RoundTripper }
 
 func (t recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	dir, session := recorder.dir.Load(), recorder.session.Load()
 	if dir == dirUpload && req.Body != nil {
-		req = req.Clone(req.Context())
-		req.Body = &countingBody{req.Body, session}
+		var conn string
+		req = req.Clone(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			GotConn: func(i httptrace.GotConnInfo) { conn = i.Conn.LocalAddr().String() },
+		}))
+		ub := &uploadBody{ReadCloser: req.Body, session: session}
+		req.Body = ub
+		start := time.Now()
+		resp, err := t.base.RoundTrip(req)
+		status := 0
+		if err == nil {
+			status = resp.StatusCode
+		}
+		recorder.addPost(session, conn, start, time.Now(), ub.n.Load(), status)
+		return resp, err
 	}
 	resp, err := t.base.RoundTrip(req)
 	if err == nil && dir == dirDownload && resp.Body != nil {
@@ -127,12 +190,10 @@ func (t recordingTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return resp, err
 }
 
-// The upload is counted when the client hands the bytes to the socket, so
-// a window can fill from the send buffer (several MB per socket with Linux
-// auto-tuning) instead of the network. TCP_NOTSENT_LOWAT on every speedtest
-// socket keeps the unsent part small: a write then waits until the kernel
-// has sent the data, while the data in flight (and so the throughput) is not
-// limited. The error left is notSentLowat plus the data in flight.
+// TCP_NOTSENT_LOWAT on the speedtest sockets (optional, off by default):
+// a write waits while more than this many bytes are queued unsent; the data
+// in flight, and so the throughput, are not limited. Not needed for the
+// windows since the upload is counted at the POST boundaries.
 var notSentLowat int
 
 // SetNotSentLowat sets TCP_NOTSENT_LOWAT for the speedtest sockets; 0: off.

@@ -55,6 +55,10 @@ type Window struct {
 	DurationUs  int64   `json:"duration_us"`
 	TotalBytes  int64   `json:"total_bytes"`
 	TimesUs     []int64 `json:"t_us"`
+	// upload only: one row per POST, columns Windows.PostColumns (conn =
+	// connection numbered in order of first use; times since start_us;
+	// status 0 = failed; POSTs cut off at the end are not recorded)
+	Posts [][5]int64 `json:"posts,omitempty"`
 }
 
 // Windows of one test, with the test settings they depend on.
@@ -65,9 +69,11 @@ type Windows struct {
 	ChunkMiB  int   `json:"download_chunk_mib"`
 	UploadKiB int   `json:"upload_size_kib"`
 	// TCP_NOTSENT_LOWAT of the sockets (bytes; 0: not set, e.g. not Linux)
-	NotSentLowat int     `json:"notsent_lowat"`
-	Download     *Window `json:"download,omitempty"`
-	Upload       *Window `json:"upload,omitempty"`
+	NotSentLowat int `json:"notsent_lowat"`
+	// columns of Window.Posts
+	PostColumns []string `json:"post_columns,omitempty"`
+	Download    *Window  `json:"download,omitempty"`
+	Upload      *Window  `json:"upload,omitempty"`
 }
 
 type SpeedtestResultPair struct {

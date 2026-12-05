@@ -19,7 +19,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-var Version = "0.0.8-ant.2"
+var Version = "0.0.8-ant.3"
 var configFile string
 var ignoreTlsError bool
 var logger *slog.Logger
@@ -393,7 +393,7 @@ func init() {
 	cmd.PersistentFlags().BoolP("ipv6", "6", false, "Force IPv6")
 	cmd.PersistentFlags().BoolP("icmp", "", false, "Use ICMP ping (default: http ping)")
 	cmd.PersistentFlags().Int64P("window-bytes", "", 10485760, "Record the time at every this many bytes of the download/upload (all streams); 0: off")
-	cmd.PersistentFlags().IntP("notsent-lowat", "", 131072, "TCP_NOTSENT_LOWAT of the speedtest sockets (Linux): at most this many bytes wait unsent, so the upload windows follow the network, not the send buffer; 0: off")
+	cmd.PersistentFlags().IntP("notsent-lowat", "", 0, "TCP_NOTSENT_LOWAT of the speedtest sockets (Linux), bytes; 0: off")
 	cmd.PersistentFlags().StringP("deviceid", "", "", "custom device id (default: hostname based generate)")
 	cmd.PersistentFlags().StringP("endpoint", "e", "https://api.inonius.net", "Use: client --endpoint <ENDPOINT>")
 	cmd.PersistentFlags().StringP("ipv4-endpoint", "", "https://ipv4-api.inonius.net", "Use: client --ipv4-endpoint <ENDPOINT>")
