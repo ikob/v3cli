@@ -56,7 +56,8 @@ type Window struct {
 	TotalBytes  int64   `json:"total_bytes"`
 	TimesUs     []int64 `json:"t_us"`
 	// upload only: one row per POST, columns Windows.PostColumns (conn =
-	// connection numbered in order of first use; times since start_us;
+	// connection numbered in order of first use; start = when the POST got
+	// its connection; times since start_us;
 	// status 0 = failed; POSTs cut off at the end are not recorded)
 	Posts [][5]int64 `json:"posts,omitempty"`
 }

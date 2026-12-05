@@ -19,7 +19,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-var Version = "0.0.8-ant.3"
+var Version = "0.0.8-ant.4"
 var configFile string
 var ignoreTlsError bool
 var logger *slog.Logger

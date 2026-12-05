@@ -43,7 +43,9 @@ type windowRecorder struct {
 	times   []int64
 	// upload POSTs: conn, start_us, end_us, bytes, status (see Window.Posts)
 	posts [][5]int64
-	conns map[string]int64
+	// connections by identity: a new connection that reuses a closed one's
+	// local port is another connection
+	conns map[net.Conn]int64
 }
 
 var recorder = &windowRecorder{}
@@ -62,7 +64,7 @@ func (r *windowRecorder) begin(dir int32) {
 	r.next.Store(r.window)
 	r.times = r.times[:0]
 	r.posts = nil
-	r.conns = map[string]int64{}
+	r.conns = map[net.Conn]int64{}
 	r.dir.Store(dir)
 	r.mu.Unlock()
 }
@@ -91,9 +93,9 @@ func (r *windowRecorder) end() *clientTypes.Window {
 }
 
 // addPost notes one upload POST of this session: its connection (numbered
-// in order of first use), when it started, when its response arrived (or it
-// failed), its body bytes and the HTTP status (0: no response).
-func (r *windowRecorder) addPost(session int64, conn string, start, end time.Time, bytes int64, status int) {
+// in order of first use), when it got the connection, when its response
+// arrived (or it failed), its body bytes and the HTTP status (0: none).
+func (r *windowRecorder) addPost(session int64, conn net.Conn, start, end time.Time, bytes int64, status int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.session.Load() != session {
@@ -168,14 +170,21 @@ type recordingTransport struct{ base http.RoundTripper }
 func (t recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	dir, session := recorder.dir.Load(), recorder.session.Load()
 	if dir == dirUpload && req.Body != nil {
-		var conn string
+		// The POST starts when it has its connection: before that it may
+		// wait for one (LibreSpeed starts the next POST before the previous
+		// response is closed) or dial a new one.
+		var conn net.Conn
+		var start time.Time
 		req = req.Clone(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
-			GotConn: func(i httptrace.GotConnInfo) { conn = i.Conn.LocalAddr().String() },
+			GotConn: func(i httptrace.GotConnInfo) { conn = i.Conn; start = time.Now() },
 		}))
 		ub := &uploadBody{ReadCloser: req.Body, session: session}
 		req.Body = ub
-		start := time.Now()
+		called := time.Now()
 		resp, err := t.base.RoundTrip(req)
+		if start.IsZero() {
+			start = called
+		}
 		status := 0
 		if err == nil {
 			status = resp.StatusCode
