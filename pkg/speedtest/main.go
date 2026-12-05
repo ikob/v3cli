@@ -124,13 +124,14 @@ func doSpeedTest(c clientTypes.Client, ctx *context.Context, logger *slog.Logger
 			rep.ID = &librespeedTestID
 			if downloadWindow != nil || uploadWindow != nil {
 				rep.Windows = &clientTypes.Windows{
-					Bytes:     recorder.window,
-					Streams:   c.Config.Concurrent,
-					DurationS: int(c.Config.Duration),
-					ChunkMiB:  c.Config.Chunks,
-					UploadKiB: c.Config.UploadSize,
-					Download:  downloadWindow,
-					Upload:    uploadWindow,
+					Bytes:        recorder.window,
+					Streams:      c.Config.Concurrent,
+					DurationS:    int(c.Config.Duration),
+					ChunkMiB:     c.Config.Chunks,
+					UploadKiB:    c.Config.UploadSize,
+					NotSentLowat: appliedNotSentLowat(),
+					Download:     downloadWindow,
+					Upload:       uploadWindow,
 				}
 			}
 			return &rep, nil

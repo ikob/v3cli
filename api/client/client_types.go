@@ -59,13 +59,15 @@ type Window struct {
 
 // Windows of one test, with the test settings they depend on.
 type Windows struct {
-	Bytes     int64   `json:"window_bytes"`
-	Streams   int     `json:"streams"`
-	DurationS int     `json:"duration_s"`
-	ChunkMiB  int     `json:"download_chunk_mib"`
-	UploadKiB int     `json:"upload_size_kib"`
-	Download  *Window `json:"download,omitempty"`
-	Upload    *Window `json:"upload,omitempty"`
+	Bytes     int64 `json:"window_bytes"`
+	Streams   int   `json:"streams"`
+	DurationS int   `json:"duration_s"`
+	ChunkMiB  int   `json:"download_chunk_mib"`
+	UploadKiB int   `json:"upload_size_kib"`
+	// TCP_NOTSENT_LOWAT of the sockets (bytes; 0: not set, e.g. not Linux)
+	NotSentLowat int     `json:"notsent_lowat"`
+	Download     *Window `json:"download,omitempty"`
+	Upload       *Window `json:"upload,omitempty"`
 }
 
 type SpeedtestResultPair struct {
@@ -113,6 +115,7 @@ type Config struct {
 	CACert         string        `json:"ca-cert,omitempty"`
 	NoPreAllocate  bool          `json:"no-pre-allocate,omitempty"`
 	WindowBytes    int64         `json:"window-bytes,omitempty"`
+	NotSentLowat   int           `json:"notsent-lowat,omitempty"`
 }
 
 type Client struct {

@@ -68,6 +68,8 @@ func Speedtest(c clientTypes.Client, ctx context.Context, logger *slog.Logger, s
 	}
 
 	SetWindowBytes(c.Config.WindowBytes)
+	SetNotSentLowat(c.Config.NotSentLowat)
+	withNotSentLowat(transport)
 	http.DefaultClient.Transport = newRecordingTransport(transport)
 
 	/*

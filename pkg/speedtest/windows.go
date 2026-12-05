@@ -10,7 +10,9 @@ package speedtest
 // cuts and statistics are left to the analysis.
 
 import (
+	"context"
 	"io"
+	"net"
 	"net/http"
 	"sort"
 	"sync"
@@ -123,6 +125,38 @@ func (t recordingTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		resp.Body = &countingBody{resp.Body, session}
 	}
 	return resp, err
+}
+
+// The upload is counted when the client hands the bytes to the socket, so
+// a window can fill from the send buffer (several MB per socket with Linux
+// auto-tuning) instead of the network. TCP_NOTSENT_LOWAT on every speedtest
+// socket keeps the unsent part small: a write then waits until the kernel
+// has sent the data, while the data in flight (and so the throughput) is not
+// limited. The error left is notSentLowat plus the data in flight.
+var notSentLowat int
+
+// SetNotSentLowat sets TCP_NOTSENT_LOWAT for the speedtest sockets; 0: off.
+func SetNotSentLowat(n int) { notSentLowat = n }
+
+func withNotSentLowat(t *http.Transport) {
+	if notSentLowat <= 0 {
+		return
+	}
+	dial := t.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	n := notSentLowat
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := dial(ctx, network, addr)
+		if err == nil {
+			if e := setNotSentLowat(c, n); e != nil {
+				c.Close()
+				return nil, e
+			}
+		}
+		return c, err
+	}
 }
 
 func newRecordingTransport(base http.RoundTripper) http.RoundTripper {
